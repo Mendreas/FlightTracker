@@ -88,6 +88,20 @@ def is_zip_entry(p: str) -> bool:
     return ZSEP in p and p.split(ZSEP, 1)[0].lower().endswith(".zip")
 
 
+def vfile_size(p: str) -> int:
+    """Tamanho de um ficheiro real ou de uma entrada de zip ("<zip>|<interno>"); 0 se não der para saber."""
+    try:
+        if is_zip_entry(p):
+            sg = _SIGCACHE.get(p)
+            if sg:
+                return int(sg[0])
+            with zipfile.ZipFile(p.split(ZSEP, 1)[0]) as z:
+                return z.getinfo(p.split(ZSEP, 1)[1]).file_size
+        return os.path.getsize(p)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def is_gradar_path(p: str) -> bool:
     return bool(GRADAR_RE.search(p))
 
@@ -682,6 +696,11 @@ class Database:
             return self._import_folder(folder, progress, batch_size, guard, t0)
         finally:
             self.release_own_connection()
+            try:                                   # grava o .wal no ficheiro principal: a próxima abertura é imediata
+                with guard():
+                    self._main.execute("CHECKPOINT")
+            except Exception:  # noqa: BLE001
+                pass
 
     def _import_folder(self, folder, progress, batch_size, guard, t0) -> dict:
         with guard():
@@ -701,7 +720,7 @@ class Database:
                 aux_errs.append(f"{os.path.basename(p)}: {e}")
                 self._log(f"aux {kind} {p}: ERRO {e}")
         if progress and todo:
-            mb = sum(os.path.getsize(p) for p in todo) / 1048576
+            mb = sum(vfile_size(p) for p in todo) / 1048576
             progress(0, len(todo), f"{len(todo)} ficheiro(s) novos, {mb:,.0f} MB — a ler…")
         done = rows = 0
         err_list: list[str] = []

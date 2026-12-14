@@ -1,5 +1,21 @@
 [
   {
+    "version": "4.4.1",
+    "date": "2026-12-14",
+    "title": "Importação e arranque mais robustos",
+    "summary": "Corrige a falha no fim da importação de pastas com zips e o erro de arranque 'O motor de dados não arrancou' depois de importações grandes.",
+    "sections": [
+      {
+        "title": "Correções",
+        "items": [
+          "Importação de pastas com zips: já não falha ao calcular o tamanho dos ficheiros dentro dos zips.",
+          "No fim de cada importação a base de dados é gravada logo, para a abertura seguinte ser imediata.",
+          "O arranque espera até 15 minutos pela base de dados (antes desistia aos 60 s e obrigava a recomeçar a recuperação) e deixa de esperar se o motor de dados terminar."
+        ]
+      }
+    ]
+  },
+  {
     "version": "4.4.0",
     "date": "2026-11-26",
     "title": "Reboques na aba Solo",

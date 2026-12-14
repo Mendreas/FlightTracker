@@ -27,7 +27,7 @@ from core.httpapi import start_server
 from core.service import Service
 
 APP_NAME = "FlightTracker"
-VERSION = "4.4.0"
+VERSION = "4.4.1"
 
 
 def setup_logging(folder: Path):
@@ -624,11 +624,13 @@ def _free_port() -> int:
         return so.getsockname()[1]
 
 
-def _wait_server(port: int, timeout: float = 60.0) -> bool:
+def _wait_server(port: int, timeout: float = 60.0, proc=None) -> bool:
     """Espera pelo motor de dados com uma ligação TCP direta (ignora o proxy do sistema)."""
     import http.client
     t0 = time.time()
     while time.time() - t0 < timeout:
+        if proc is not None and proc.poll() is not None:      # o motor morreu: não vale a pena esperar
+            return False
         try:
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
             conn.request("POST", "/api", body=b'{"method":"get_state","args":[]}', headers={"Content-Type": "application/json"})
@@ -692,7 +694,9 @@ def main():
                 pass
 
     url = f"http://127.0.0.1:{port}/index.html"
-    ok = _wait_server(port, 60)
+    # Depois de uma importação grande o DuckDB pode demorar minutos a recuperar o ficheiro .wal ao abrir a base;
+    # desistir cedo e matar o motor obrigava a recomeçar essa recuperação do zero (e arrancar de novo agravava).
+    ok = _wait_server(port, 900, proc)
     if not ok:
         rc = proc.poll()
         logging.error("O processo de dados não respondeu a tempo (código de saída: %s)", rc)
