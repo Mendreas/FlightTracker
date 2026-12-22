@@ -10,8 +10,8 @@ from .geo import operator3
 
 PROVIDERS = {
     "anthropic": {"name": "Claude (Anthropic)", "url": "https://api.anthropic.com/v1/messages", "type": "anthropic",
-                  "models": [["claude-sonnet-4-5", "Claude Sonnet 4.5 (recomendado)"], ["claude-haiku-4-5", "Claude Haiku 4.5 (mais rápido)"],
-                             ["claude-opus-4-5", "Claude Opus 4.5 (mais potente)"]]},
+                  "models": [["claude-sonnet-5-6", "Claude Sonnet 5.6 (recomendado)"], ["claude-haiku-5-5", "Claude Haiku 5.5 (mais rápido)"],
+                             ["claude-opus-5-6", "Claude Opus 5.6 (mais potente)"]]},
     "openai": {"name": "OpenAI (ChatGPT)", "url": "https://api.openai.com/v1/chat/completions", "type": "openai",
                "models": [["gpt-4o", "GPT-4o (recomendado)"], ["gpt-4o-mini", "GPT-4o mini (mais rápido)"], ["gpt-4-turbo", "GPT-4 Turbo"]]},
     "mistral": {"name": "Mistral AI", "url": "https://api.mistral.ai/v1/chat/completions", "type": "openai",
@@ -34,10 +34,13 @@ def ask(provider: str, key: str, model: str, question: str, context: str, azure_
     if not key:
         raise ValueError("Sem chave API — configura em Preferências.")
     user = context + "\nPERGUNTA: " + question
+    # Um modelo antigo guardado nas preferências (já desativado) passa para o recomendado.
+    if cfg["type"] == "anthropic" and model not in [m[0] for m in cfg["models"]]:
+        model = cfg["models"][0][0]
     if cfg["type"] == "anthropic":
         url = cfg["url"]
         headers = {"Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01"}
-        body = {"model": model, "max_tokens": 2048, "system": SYSTEM, "messages": [{"role": "user", "content": user}]}
+        body = {"model": model, "max_tokens": 16000, "system": SYSTEM, "messages": [{"role": "user", "content": user}]}
     elif cfg["type"] == "azure":
         if not azure_endpoint:
             raise ValueError("Endpoint Azure em falta.")
@@ -52,11 +55,17 @@ def ask(provider: str, key: str, model: str, question: str, context: str, azure_
                 "temperature": 0.2, "max_tokens": 2048, "response_format": {"type": "json_object"}}
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with urllib.request.urlopen(req, timeout=300) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"HTTP {e.code}: {e.read().decode('utf-8', 'ignore')[:300]}") from e
-    raw = data["content"][0]["text"] if cfg["type"] == "anthropic" else data["choices"][0]["message"]["content"]
+    if cfg["type"] == "anthropic":
+        # Os modelos novos podem devolver blocos de raciocínio antes do texto.
+        raw = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+        if not raw.strip():
+            raise RuntimeError(f"O Claude não devolveu resposta (motivo: {data.get('stop_reason')}). Tenta reformular a pergunta.")
+    else:
+        raw = data["choices"][0]["message"]["content"]
     raw = raw.replace("```json", "").replace("```", "").strip()
     try:
         parsed = json.loads(raw)
